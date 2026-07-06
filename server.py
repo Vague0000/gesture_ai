@@ -107,6 +107,9 @@ from settings.settings_routes import settings_bp
 app.register_blueprint(settings_bp)
 from auth.auth_service import touch_last_active
 
+from feedback.feedback_routes import feedback_bp
+app.register_blueprint(feedback_bp)
+
 # "threading" async mode avoids eventlet/gevent monkey-patching, which can
 # clash with OpenCV/TensorFlow's own native threads.
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")

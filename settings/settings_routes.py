@@ -43,7 +43,6 @@ def save_settings():
             camera_size=data.get("camera_size"),
             show_analytics=data.get("show_analytics"),
             show_history_panel=data.get("show_history_panel"),
-            show_confidence=data.get("show_confidence"),
         )
     except ValueError as e:
         return jsonify({"error": str(e)}), 400

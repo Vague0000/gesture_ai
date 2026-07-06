@@ -423,7 +423,6 @@ const LocalSettingsStore = (() => {
     show_landmarks:     true,
     show_analytics:     true,
     show_history_panel: true,
-    show_confidence:    true,
   };
 
   function readAll() {
@@ -525,7 +524,6 @@ async function loadSettings() {
 function renderSettingsForm(settings) {
   el('setting-show-analytics').checked     = settings.show_analytics     !== false;
   el('setting-show-history-panel').checked = settings.show_history_panel !== false;
-  el('setting-show-confidence').checked    = settings.show_confidence    !== false;
   el('setting-show-landmarks').checked     = settings.show_landmarks     !== false;
 
   el('setting-camera-size').value = settings.camera_size || 'medium';
@@ -624,7 +622,6 @@ function readSettingsForm() {
     camera_size:         el('setting-camera-size').value,
     show_analytics:      el('setting-show-analytics').checked,
     show_history_panel:  el('setting-show-history-panel').checked,
-    show_confidence:     el('setting-show-confidence').checked,
     show_landmarks:      el('setting-show-landmarks').checked,
   };
 }
@@ -709,10 +706,6 @@ function applySettingsToDashboard(settings) {
 
   const historyCard = document.querySelector('.history-card');
   if (historyCard) historyCard.style.display = settings.show_history_panel === false ? 'none' : '';
-
-  // Confidence mini-card (label + % + bar, inside the Analytics card).
-  const confCard = document.getElementById('confidence-mini-card');
-  if (confCard) confCard.style.display = settings.show_confidence === false ? 'none' : '';
 
   // Landmark overlay — emit to server so the camera loop skips draw_landmarks().
   // Speech speed/volume — emit so the actual TTS voice (SPEAK-gesture hold OR
@@ -1647,7 +1640,7 @@ function toggleAccordion(btn) {
 // ─────────────────────────────────────────────────────────────────
 // CUSTOMER SUPPORT — Star Rating
 // ─────────────────────────────────────────────────────────────────
-function rateAccuracy(stars) {
+async function rateAccuracy(stars) {
   document.querySelectorAll('.rating-star').forEach((s, i) => {
     s.classList.toggle('active', i < stars);
   });
@@ -1655,6 +1648,104 @@ function rateAccuracy(stars) {
   if (thanks) {
     thanks.style.display = 'block';
     setTimeout(() => { thanks.style.display = 'none'; }, 3000);
+  }
+
+  try {
+    await fetch('/api/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rating: stars }),
+    });
+  } catch (err) {
+    // rating already reflected in the UI; ignore network errors here
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────
+// CUSTOMER SUPPORT — Report an Issue modal
+// ─────────────────────────────────────────────────────────────────
+function openReportIssue() {
+  el('report-issue-title').value = '';
+  el('report-issue-description').value = '';
+  el('report-issue-error').classList.remove('show');
+  el('report-issue-overlay').classList.add('show');
+}
+
+function closeReportIssue() {
+  el('report-issue-overlay').classList.remove('show');
+}
+
+async function submitReportIssue() {
+  const title       = el('report-issue-title').value.trim();
+  const description = el('report-issue-description').value.trim();
+  const errBox      = el('report-issue-error');
+
+  if (!title || !description) {
+    errBox.textContent = 'Please fill in both the title and description.';
+    errBox.classList.add('show');
+    return;
+  }
+
+  try {
+    const res = await fetch('/api/support/report', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title, description }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      errBox.textContent = data.error || 'Could not submit report.';
+      errBox.classList.add('show');
+      return;
+    }
+    closeReportIssue();
+    showToast(data.message || 'Issue reported. Thank you!');
+  } catch (err) {
+    errBox.textContent = 'Could not reach the server.';
+    errBox.classList.add('show');
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────
+// CUSTOMER SUPPORT — Send Feedback modal
+// ─────────────────────────────────────────────────────────────────
+function openSendFeedback() {
+  el('send-feedback-message').value = '';
+  el('send-feedback-error').classList.remove('show');
+  el('send-feedback-overlay').classList.add('show');
+}
+
+function closeSendFeedback() {
+  el('send-feedback-overlay').classList.remove('show');
+}
+
+async function submitSendFeedback() {
+  const message = el('send-feedback-message').value.trim();
+  const errBox  = el('send-feedback-error');
+
+  if (!message) {
+    errBox.textContent = 'Please enter your feedback before submitting.';
+    errBox.classList.add('show');
+    return;
+  }
+
+  try {
+    const res = await fetch('/api/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      errBox.textContent = data.error || 'Could not submit feedback.';
+      errBox.classList.add('show');
+      return;
+    }
+    closeSendFeedback();
+    showToast(data.message || 'Thank you for your feedback!');
+  } catch (err) {
+    errBox.textContent = 'Could not reach the server.';
+    errBox.classList.add('show');
   }
 }
 
@@ -1684,7 +1775,7 @@ function rateAccuracy(stars) {
 const _STT_CAT_KEYS = {
   speech: ['speech_speed', 'speech_volume', 'speech_voice'],
   camera: ['camera_size', 'show_landmarks'],
-  prefs:  ['show_analytics', 'show_history_panel', 'show_confidence'],
+  prefs:  ['show_analytics', 'show_history_panel'],
 };
 
 // Same defaults LocalSettingsStore uses — reused rather than redeclared

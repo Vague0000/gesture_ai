@@ -2851,48 +2851,6 @@ html, body {
 .accordion-body-inner li { margin-bottom: 4px; }
 .accordion-item.open .accordion-body { max-height: 400px; }
 
-/* Contact */
-.support-contact-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
-}
-.support-contact-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 14px;
-  background: var(--surface2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-.support-contact-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
-  background: var(--primary-soft);
-  color: var(--primary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.support-contact-label {
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: .06em;
-  color: var(--text3);
-  margin-bottom: 2px;
-}
-.support-contact-val {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text);
-}
-.support-contact-val a { color: var(--primary); text-decoration: none; }
-.support-contact-val a:hover { text-decoration: underline; }
-
 /* Feedback */
 .support-feedback-row {
   display: flex;
@@ -2935,7 +2893,6 @@ html, body {
 
 @media (max-width: 600px) {
   .support-page { padding: 16px; }
-  .support-contact-grid { grid-template-columns: 1fr; }
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -3456,7 +3413,6 @@ html, body {
 .accordion-item.open .accordion-chevron { color: #F07300; }
 .accordion-body { border-top-color: #EDE0D4; }
 .accordion-body-inner { color: #6B7280; }
-.support-contact-icon { background: #FFF0E0; color: #F07300; }
 .support-feedback-btn { background: #FFF8F2; border: 1.5px solid #EDE0D4; color: #6B7280; border-radius: 10px; }
 .support-feedback-btn:hover { background: #FFF0E0; border-color: #F07300; color: #F07300; }
 .rating-star { color: #EDE0D4; }

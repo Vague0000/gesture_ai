@@ -27,7 +27,6 @@ DEFAULTS = {
     "camera_size":        "medium",
     "show_analytics":     True,
     "show_history_panel": True,
-    "show_confidence":    True,
 }
 
 _ALLOWED_CAMERA_SIZES = {"small", "medium", "large"}
@@ -38,7 +37,7 @@ _ALLOWED_CAMERA_SIZES = {"small", "medium", "large"}
 # arbitrary column.
 _EDITABLE_FIELDS = (
     "auto_speak", "speech_speed", "speech_volume", "camera_size",
-    "show_analytics", "show_history_panel", "show_confidence",
+    "show_analytics", "show_history_panel",
 )
 
 
@@ -51,7 +50,6 @@ def _row_to_dict(row: dict) -> dict:
         "camera_size":        row["camera_size"],
         "show_analytics":     bool(row["show_analytics"]),
         "show_history_panel": bool(row["show_history_panel"]),
-        "show_confidence":    bool(row["show_confidence"]),
     }
 
 
@@ -74,9 +72,8 @@ def get_settings(user_id: int) -> dict:
                 """
                 INSERT INTO user_settings
                     (user_id, auto_speak, speech_speed, speech_volume,
-                     camera_size, show_analytics, show_history_panel,
-                     show_confidence)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                     camera_size, show_analytics, show_history_panel)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     user_id,
@@ -86,7 +83,6 @@ def get_settings(user_id: int) -> dict:
                     DEFAULTS["camera_size"],
                     DEFAULTS["show_analytics"],
                     DEFAULTS["show_history_panel"],
-                    DEFAULTS["show_confidence"],
                 ),
             )
             conn.commit()
@@ -137,7 +133,7 @@ def update_settings(user_id: int, **fields) -> dict:
         if updates["camera_size"] not in _ALLOWED_CAMERA_SIZES:
             raise ValueError("Camera size must be small, medium, or large.")
 
-    for bool_field in ("auto_speak", "show_analytics", "show_history_panel", "show_confidence"):
+    for bool_field in ("auto_speak", "show_analytics", "show_history_panel"):
         if bool_field in updates:
             updates[bool_field] = bool(updates[bool_field])
 

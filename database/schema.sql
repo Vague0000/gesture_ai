@@ -87,7 +87,6 @@ CREATE TABLE IF NOT EXISTS user_settings (
     camera_size         ENUM('small','medium','large') NOT NULL DEFAULT 'medium',
     show_analytics      TINYINT(1)      NOT NULL DEFAULT 1,
     show_history_panel  TINYINT(1)      NOT NULL DEFAULT 1,
-    show_confidence     TINYINT(1)      NOT NULL DEFAULT 1,
     created_at          TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at          TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP
                                         ON UPDATE CURRENT_TIMESTAMP,
@@ -192,7 +191,6 @@ CREATE TABLE IF NOT EXISTS password_resets (
 --     camera_size         ENUM('small','medium','large') NOT NULL DEFAULT 'medium',
 --     show_analytics      TINYINT(1)      NOT NULL DEFAULT 1,
 --     show_history_panel  TINYINT(1)      NOT NULL DEFAULT 1,
---     show_confidence     TINYINT(1)      NOT NULL DEFAULT 1,
 --     created_at          TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
 --     updated_at          TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP
 --                                         ON UPDATE CURRENT_TIMESTAMP,
@@ -221,3 +219,10 @@ CREATE TABLE IF NOT EXISTS password_resets (
 --     INDEX idx_password_resets_user_id (user_id),
 --     INDEX idx_password_resets_email (email)
 -- ) ENGINE=InnoDB;
+--
+-- And to drop the show_confidence column from an existing user_settings
+-- table (the "Show Confidence Percentage" toggle was removed from the
+-- Settings page - safe to skip if your table doesn't have this column):
+--
+-- ALTER TABLE user_settings
+--   DROP COLUMN show_confidence;
