@@ -16,14 +16,7 @@
 //      clicks "Try Live Demo" or "Get Started".
 //   7. "Watch Demo" smooth scroll to the About section.
 //   8. About section video card play/pause.
-//   9. Lightweight floating particles behind the hero.
 // ─────────────────────────────────────────────────────────────────
-
-function escapeHtml(str) {
-  const div = document.createElement('div');
-  div.textContent = str;
-  return div.innerHTML;
-}
 
 // ── Hero entrance sequence (fires once, on page load) ────────────
 // Adds .lp-enter-play to <body>, which triggers the staggered
@@ -53,31 +46,17 @@ let isLoggedIn = false;
 
 // ── Logged-in vs logged-out nav/CTA state ────────────────────────
 // Reuses the same /api/me check app.js already uses on the dashboard,
-// so a logged-in visitor sees "Hi, {name} · Dashboard" instead of
-// "Try Live Demo" / "Get Started", and those buttons go straight to
-// the dashboard instead of opening the Login Required modal.
+// so a logged-in visitor sees an empty nav action area instead of
+// "Try Live Demo" / "Get Started", and the hero/CTA buttons go
+// straight to the dashboard instead of opening the Login Required modal.
 (async function setNavState() {
   try {
     const res = await fetch('/api/me');
     if (!res.ok) return; // logged out: leave the default buttons + modal wiring below
-    const data = await res.json();
-    const name = (data.user && (data.user.fullname || data.user.username)) || 'there';
     isLoggedIn = true;
 
-    const dashboardLink = () =>
-      `<a class="btn btn-start" href="/dashboard">Hi, ${escapeHtml(name)} · Dashboard</a>`;
-
-    document.getElementById('lp-nav-actions').innerHTML = dashboardLink();
-    document.getElementById('lp-mobile-actions').innerHTML = dashboardLink();
-
-    // Swap the hero / final CTA primary "Get Started" buttons to
-    // "Go to Dashboard" too - their existing click listener (bound
-    // above) already redirects to /dashboard now that isLoggedIn
-    // is true, so only the label needs to change here.
-    ['hero-cta-primary', 'cta-primary'].forEach(id => {
-      const elx = document.getElementById(id);
-      if (elx) elx.textContent = 'Go to Dashboard';
-    });
+    document.getElementById('lp-nav-actions').innerHTML = '';
+    document.getElementById('lp-mobile-actions').innerHTML = '';
 
     // Hide Login / Register links in the footer and CTA section —
     // a logged-in visitor (including guest mode) has no use for them.
@@ -179,6 +158,82 @@ const nav = document.getElementById('lp-nav');
 window.addEventListener('scroll', () => {
   nav.classList.toggle('lp-nav-scrolled', window.scrollY > 8);
 }, { passive: true });
+
+// ── Back to top button ──────────────────────────────────────────────
+const backToTop = document.getElementById('lp-back-to-top');
+if (backToTop) {
+  window.addEventListener('scroll', () => {
+    backToTop.classList.toggle('lp-visible', window.scrollY > 300);
+  }, { passive: true });
+
+  backToTop.addEventListener('click', () => {
+    const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
+  });
+}
+
+// ── Active nav underline (scrollspy) ──────────────────────────────
+// A single .lp-nav-indicator bar slides between links (via left/width,
+// animated in CSS) instead of each link drawing its own underline -
+// that's what makes it glide on both click and scroll instead of
+// snapping. Desktop links get the sliding bar; the mobile menu (a
+// vertical list) just gets the .lp-active class for its own static
+// per-link underline.
+const navLinksDesktop = Array.from(document.querySelectorAll('.lp-links a'));
+const navLinksMobile  = Array.from(document.querySelectorAll('.lp-mobile-menu a'));
+const navIndicator    = document.getElementById('lp-nav-indicator');
+
+const navSections = ['hero', 'about', 'features', 'how-it-works']
+  .map(id => document.getElementById(id))
+  .filter(Boolean);
+
+function setActiveNav(id) {
+  navLinksDesktop.forEach(a => a.classList.toggle('lp-active', a.getAttribute('href') === `#${id}`));
+  navLinksMobile.forEach(a => a.classList.toggle('lp-active', a.getAttribute('href') === `#${id}`));
+
+  const activeLink = navLinksDesktop.find(a => a.classList.contains('lp-active'));
+  if (activeLink && navIndicator) {
+    navIndicator.style.left = `${activeLink.offsetLeft}px`;
+    navIndicator.style.width = `${activeLink.offsetWidth}px`;
+    navIndicator.style.opacity = '1';
+  }
+}
+
+// Position the indicator once layout/fonts have settled, so it isn't
+// measuring against a pre-webfont-swap width.
+window.addEventListener('load', () => setActiveNav('hero'));
+requestAnimationFrame(() => setActiveNav('hero'));
+
+if ('IntersectionObserver' in window && navSections.length) {
+  // Fires when a section crosses the vertical middle of the viewport,
+  // rather than on any overlap - keeps the indicator from flickering
+  // between two sections while both are partially visible.
+  const navSpyObserver = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) setActiveNav(entry.target.id);
+    });
+  }, { rootMargin: '-45% 0px -45% 0px', threshold: 0 });
+
+  navSections.forEach(section => navSpyObserver.observe(section));
+}
+
+// Instant feedback on click, ahead of the smooth scroll settling -
+// the scrollspy above will simply confirm the same section moments
+// later, so there's no fight between the two.
+[...navLinksDesktop, ...navLinksMobile].forEach(a => {
+  a.addEventListener('click', () => {
+    const id = a.getAttribute('href').slice(1);
+    setActiveNav(id);
+  });
+});
+
+// Re-measure on resize - link widths/positions shift with the
+// viewport (and at the 860px breakpoint the desktop nav disappears
+// entirely, though offsetLeft/Width still resolve harmlessly).
+window.addEventListener('resize', () => {
+  const activeLink = navLinksDesktop.find(a => a.classList.contains('lp-active'));
+  if (activeLink) setActiveNav(activeLink.getAttribute('href').slice(1));
+});
 
 // ── Scroll reveal ──────────────────────────────────────────────────
 // Three layers, all driven by one IntersectionObserver:
@@ -337,28 +392,3 @@ if (videoCard && videoEl && playBtn) {
     videoCard.classList.remove('lp-video-playing');
   });
 }
-
-// ── Floating particles ────────────────────────────────────────────
-// Lightweight decorative dots drifting upward behind the hero.
-// Pure CSS animation per particle; JS only creates the elements once
-// at load (no per-frame work), so this stays cheap. Skipped entirely
-// under prefers-reduced-motion.
-(function spawnParticles() {
-  const container = document.getElementById('hero-particles');
-  if (!container) return;
-  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-
-  const COUNT = 18;
-  for (let i = 0; i < COUNT; i++) {
-    const p = document.createElement('span');
-    p.className = 'lp-particle';
-    const size = 2 + Math.random() * 3;
-    p.style.width = `${size}px`;
-    p.style.height = `${size}px`;
-    p.style.left = `${Math.random() * 100}%`;
-    p.style.top = `${40 + Math.random() * 55}%`;
-    p.style.animationDuration = `${10 + Math.random() * 8}s`;
-    p.style.animationDelay = `${Math.random() * -18}s`;
-    container.appendChild(p);
-  }
-})();
