@@ -1636,6 +1636,7 @@ function connectSocket() {
     // Camera feed
     if (data.image) {
       if (!el('camera-feed').classList.contains('active')) hideCamLoading();
+      hideCamError();
       el('camera-feed').classList.add('active');
       el('camera-img').src = 'data:image/jpeg;base64,' + data.image;
     }
