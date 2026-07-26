@@ -20,9 +20,18 @@ of drawing them to an OpenCV window.
 
 Socket events
 --------------
+Dashboard -> Server:
+    "client_frame" : { image }  # base64 JPEG captured from the browser's
+                                 # own webcam (getUserMedia) - the AI
+                                 # pipeline has no local camera of its own,
+                                 # since a cloud host like Render has none.
+    "speak"  : { text }   # user pressed the Speak button
+
 Server -> Dashboard:
     "frame"  : {
-        image,            # base64 JPEG of the current camera frame
+        image,            # base64 JPEG of the processed frame (landmarks
+                           # drawn in), echoed back from the same
+                           # 'client_frame' the browser just sent
         fps,
         gesture,          # current letter / "No Hand" / "Unknown"
         confidence,
@@ -34,13 +43,10 @@ Server -> Dashboard:
     "spoken" : { text }   # confirms a sentence was actually spoken by TTS
     "server_error" : { message }
 
-Dashboard -> Server:
-    "speak"  : { text }   # user pressed the Speak button
-
-Camera lifecycle is tied to socket connections: the camera starts on the
-first client connect and stops when the last client disconnects, so it
-matches the dashboard's existing Start/Stop button behavior (Start ->
-connectSocket(), Stop -> socket.disconnect()).
+Pipeline lifecycle is tied to socket connections: state resets on the
+first client connect and processing stops when the last client
+disconnects, matching the dashboard's existing Start/Stop button behavior
+(Start -> connectSocket() + browser camera start, Stop -> socket.disconnect()).
 """
 
 import os
@@ -48,8 +54,8 @@ import sys
 import time
 import base64
 import threading
-import traceback
 
+import numpy as np
 import cv2
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -257,10 +263,13 @@ class GestureStreamer:
         self.builder   = WordBuilder(hold=20)
 
         self._clahe     = cv2.createCLAHE(2.0, (8, 8))
-        self._cap       = None
-        self._thread    = None
         self._running   = False
         self._lock      = threading.Lock()
+        self._proc_lock = threading.Lock()
+
+        self._fps_c = 0
+        self._fps_t = time.time()
+        self._fps_d = 0.0
 
         self._motion_label = None
         self._motion_conf  = 0.0
@@ -277,44 +286,21 @@ class GestureStreamer:
         self.show_landmarks    = True   # toggled by "set_landmarks" socket event
 
     # -- lifecycle ------------------------------------------------------------
+    # The camera itself lives in the browser (see dashboard/app.js's
+    # getUserMedia capture + 'client_frame' emits) - the AI pipeline no
+    # longer opens any local camera device, since a cloud host like Render
+    # has none. start()/stop() now just reset the pipeline's state.
     def start(self):
         with self._lock:
-            if self._running:
-                return
-            print(f"[server] Opening camera index {CAMERA_INDEX} ...")
-            self._cap = cv2.VideoCapture(CAMERA_INDEX)
-            if not self._cap.isOpened():
-                self._cap.release()
-                self._cap = None
-                msg = (
-                    f"Could not open camera index {CAMERA_INDEX}. "
-                    "It may be in use by another app (close Camera app / Zoom / "
-                    "the old browser tab), blocked by Windows camera privacy "
-                    "settings, or you may need a different CAMERA_INDEX."
-                )
-                print(f"[server] {msg}")
-                socketio.emit("server_error", {"message": msg})
-                raise RuntimeError(msg)
-
-            self._cap.set(cv2.CAP_PROP_FRAME_WIDTH,  WINDOW_WIDTH)
-            self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, WINDOW_HEIGHT)
-            self._cap.set(cv2.CAP_PROP_FPS, FPS_TARGET)
-            print("[server] Camera opened successfully.")
             self.builder.clear()
             if self.motion_pred:
                 self.motion_pred.reset()
             self._running = True
-            self._thread = threading.Thread(target=self._loop, daemon=True)
-            self._thread.start()
+            self._fps_c, self._fps_t, self._fps_d = 0, time.time(), 0.0
 
     def stop(self):
         with self._lock:
             self._running = False
-        if self._thread:
-            self._thread.join(timeout=2)
-        if self._cap:
-            self._cap.release()
-            self._cap = None
 
     def speak_text(self, text):
         text = (text or "").strip()
@@ -341,110 +327,85 @@ class GestureStreamer:
         # loop while the camera is running) would overwrite it right back.
         self.builder.clear()
 
-    # -- main loop --------------------------------------------------------------
-    def _loop(self):
-        fps_c, fps_t, fps_d = 0, time.time(), 0.0
-        gesture, confidence, top_k = "—", 0.0, []
-        speak_progress = 0.0
+    # -- per-frame processing ---------------------------------------------------
+    # Called once per 'client_frame' socket event (see on_client_frame below),
+    # instead of a background thread pulling from a local camera. The browser
+    # supplies frames (via getUserMedia); this is the same processing body
+    # the old camera-pull loop used, just run synchronously per incoming frame.
+    def process_frame(self, frame):
+        if not self._running:
+            return None
+        with self._proc_lock:
+            frame = cv2.flip(frame, 1)
+            enh = self._enhance(frame)
 
-        try:
-            consecutive_failures = 0
-            while self._running:
-                frame_start = time.time()
-                ret, frame = self._cap.read()
-                if not ret:
-                    consecutive_failures += 1
-                    if consecutive_failures == 1:
-                        print("[server] Camera read failed, retrying...")
-                    if consecutive_failures >= 60:  # ~3s of failures at 0.05s sleep
-                        msg = (
-                            f"Camera stopped returning frames after "
-                            f"{consecutive_failures} failed reads. It may have "
-                            "been disconnected or grabbed by another app."
-                        )
-                        print(f"[server] {msg}")
-                        socketio.emit("server_error", {"message": msg})
-                        break
-                    time.sleep(0.05)
-                    continue
-                consecutive_failures = 0
-                frame = cv2.flip(frame, 1)
-                enh = self._enhance(frame)
+            features, results = self.extractor.extract_features(enh)
+            if self.show_landmarks:
+                self.extractor.draw_landmarks(frame, results)
 
-                features, results = self.extractor.extract_features(enh)
-                if self.show_landmarks:
-                    self.extractor.draw_landmarks(frame, results)
+            if features is not None:
+                if self.motion_pred:
+                    self.motion_pred.push(features)
+                    ml, mc = self.motion_pred.predict()
+                    if ml is not None:
+                        self._motion_label, self._motion_conf = ml, mc
+                        self._motion_display_frames = 30
 
-                if features is not None:
-                    if self.motion_pred:
-                        self.motion_pred.push(features)
-                        ml, mc = self.motion_pred.predict()
-                        if ml is not None:
-                            self._motion_label, self._motion_conf = ml, mc
-                            self._motion_display_frames = 30
+                s_label, s_conf, top_k, _source = self.recognizer.predict_with_top_k(features, k=3)
 
-                    s_label, s_conf, top_k, _source = self.recognizer.predict_with_top_k(features, k=3)
-
-                    if self._motion_display_frames > 0:
-                        gesture, confidence = self._motion_label, self._motion_conf
-                        self._motion_display_frames -= 1
-                    else:
-                        gesture, confidence = s_label, s_conf
+                if self._motion_display_frames > 0:
+                    gesture, confidence = self._motion_label, self._motion_conf
+                    self._motion_display_frames -= 1
                 else:
-                    gesture, confidence, top_k = "No Hand", 0.0, []
-                    if self.motion_pred:
-                        self.motion_pred.reset()
-                    self.builder._last = ""
-                    self.builder._cnt = 0
+                    gesture, confidence = s_label, s_conf
+            else:
+                gesture, confidence, top_k = "No Hand", 0.0, []
+                if self.motion_pred:
+                    self.motion_pred.reset()
+                self.builder._last = ""
+                self.builder._cnt = 0
 
-                # SPEAK (thumbs-up hold) trigger
-                speak_now = gesture == SPEAK_LABEL and confidence >= CONFIDENCE_THRESHOLD
-                if speak_now and self.builder.sentence.strip():
-                    if self._speak_start is None:
-                        self._speak_start = time.time()
-                    elapsed = time.time() - self._speak_start
-                    speak_progress = min(elapsed / SPEAK_HOLD_SECONDS, 1.0)
-                    if elapsed >= SPEAK_HOLD_SECONDS:
-                        sentence_to_speak = self.builder.sentence.strip()
-                        self.speak_text(sentence_to_speak)
-                        self.builder.clear()
-                        self._speak_start = None
-                        speak_progress = 0.0
-                else:
+            # SPEAK (thumbs-up hold) trigger
+            speak_progress = 0.0
+            speak_now = gesture == SPEAK_LABEL and confidence >= CONFIDENCE_THRESHOLD
+            if speak_now and self.builder.sentence.strip():
+                if self._speak_start is None:
+                    self._speak_start = time.time()
+                elapsed = time.time() - self._speak_start
+                speak_progress = min(elapsed / SPEAK_HOLD_SECONDS, 1.0)
+                if elapsed >= SPEAK_HOLD_SECONDS:
+                    sentence_to_speak = self.builder.sentence.strip()
+                    self.speak_text(sentence_to_speak)
+                    self.builder.clear()
                     self._speak_start = None
                     speak_progress = 0.0
+            else:
+                self._speak_start = None
+                speak_progress = 0.0
 
-                if speak_progress < 0.1:
-                    self.builder.update(gesture, confidence)
+            if speak_progress < 0.1:
+                self.builder.update(gesture, confidence)
 
-                # FPS
-                fps_c += 1
-                if time.time() - fps_t >= 1.0:
-                    fps_d = fps_c / (time.time() - fps_t)
-                    fps_c, fps_t = 0, time.time()
+            # FPS (measured against incoming client_frame rate)
+            self._fps_c += 1
+            if time.time() - self._fps_t >= 1.0:
+                self._fps_d = self._fps_c / (time.time() - self._fps_t)
+                self._fps_c, self._fps_t = 0, time.time()
 
-                # Encode + emit
-                ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
-                if ok:
-                    image_b64 = base64.b64encode(buf).decode("utf-8")
-                    socketio.emit("frame", {
-                        "image":          image_b64,
-                        "fps":            fps_d,
-                        "gesture":        gesture,
-                        "confidence":     confidence,
-                        "top_k":          [{"label": l, "confidence": c} for l, c in top_k],
-                        "mode":           "HYBRID" if self.motion_ok else "STATIC",
-                        "sentence":       self.builder.sentence,
-                        "speak_progress": speak_progress,
-                    })
-
-                elapsed = time.time() - frame_start
-                socketio.sleep(max(0.0, 1.0 / FPS_TARGET - elapsed))
-        except Exception:
-            traceback.print_exc()
-            socketio.emit("server_error", {"message": "Camera loop crashed. Check server logs."})
-        finally:
-            self._running = False
+            ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
+            if not ok:
+                return None
+            image_b64 = base64.b64encode(buf).decode("utf-8")
+            return {
+                "image":          image_b64,
+                "fps":            self._fps_d,
+                "gesture":        gesture,
+                "confidence":     confidence,
+                "top_k":          [{"label": l, "confidence": c} for l, c in top_k],
+                "mode":           "HYBRID" if self.motion_ok else "STATIC",
+                "sentence":       self.builder.sentence,
+                "speak_progress": speak_progress,
+            }
 
     def _enhance(self, frame):
         lab = cv2.cvtColor(frame, cv2.COLOR_BGR2LAB)
@@ -512,6 +473,28 @@ def on_disconnect():
     print(f"[server] Client disconnected ({count} active)")
     if count == 0 and streamer is not None:
         streamer.stop()
+
+
+@socketio.on("client_frame")
+def on_client_frame(data):
+    """Receives one JPEG frame captured by the browser's own webcam
+    (getUserMedia), runs it through the AI pipeline, and emits the result
+    back as a 'frame' event - the browser-facing shape is unchanged from
+    when frames came from a server-side camera."""
+    try:
+        image_b64 = (data or {}).get("image", "")
+        if not image_b64:
+            return
+        jpg_bytes = base64.b64decode(image_b64.split(",")[-1])
+        arr = np.frombuffer(jpg_bytes, dtype=np.uint8)
+        frame = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        if frame is None:
+            return
+        result = get_streamer().process_frame(frame)
+        if result is not None:
+            socketio.emit("frame", result)
+    except Exception as e:
+        socketio.emit("server_error", {"message": f"Frame processing failed: {e}"})
 
 
 @socketio.on("speak")

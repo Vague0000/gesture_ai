@@ -1261,6 +1261,52 @@ function retryCamera() {
   startCamera();
 }
 
+// ── Browser-side webcam capture ─────────────────────────────────────
+// The AI pipeline (server.py) has no camera of its own - a cloud host
+// like Render has none - so the browser captures its own webcam here
+// and streams frames to the server over the socket for processing.
+// This replaces the old design where server.py opened a local camera
+// with cv2.VideoCapture.
+const CLIENT_FRAME_FPS = 15;
+let _webcamStream = null;
+let _webcamVideo = null;
+let _webcamCanvas = null;
+let _webcamCaptureInterval = null;
+
+async function startWebcamCapture() {
+  _webcamVideo = document.createElement('video');
+  _webcamVideo.autoplay = true;
+  _webcamVideo.playsInline = true;
+  _webcamVideo.muted = true;
+  _webcamCanvas = document.createElement('canvas');
+
+  _webcamStream = await navigator.mediaDevices.getUserMedia({ video: true });
+  _webcamVideo.srcObject = _webcamStream;
+  await _webcamVideo.play();
+
+  _webcamCanvas.width = _webcamVideo.videoWidth || 640;
+  _webcamCanvas.height = _webcamVideo.videoHeight || 480;
+  const ctx = _webcamCanvas.getContext('2d');
+
+  _webcamCaptureInterval = setInterval(() => {
+    if (!socket || !socket.connected) return;
+    ctx.drawImage(_webcamVideo, 0, 0, _webcamCanvas.width, _webcamCanvas.height);
+    const dataUrl = _webcamCanvas.toDataURL('image/jpeg', 0.7);
+    socket.emit('client_frame', { image: dataUrl });
+  }, 1000 / CLIENT_FRAME_FPS);
+}
+
+function stopWebcamCapture() {
+  clearInterval(_webcamCaptureInterval);
+  _webcamCaptureInterval = null;
+  if (_webcamStream) {
+    _webcamStream.getTracks().forEach(track => track.stop());
+    _webcamStream = null;
+  }
+  _webcamVideo = null;
+  _webcamCanvas = null;
+}
+
 function startCamera() {
   // Guard against double-start (e.g. a double-click on "Start Feed"):
   // without this, connectSocket() below would open a second, orphaned
@@ -1277,6 +1323,12 @@ function startCamera() {
 
   // ── Phase 2: connect WebSocket ──
   connectSocket();
+
+  // ── Browser webcam capture ──
+  startWebcamCapture().catch(() => {
+    showToast('Could not access your camera. Please check permissions.', 4000);
+    showCamError();
+  });
 }
 
 function stopCamera() {
@@ -1293,6 +1345,7 @@ function stopCamera() {
 
   // ── Phase 2: disconnect ──
   disconnectSocket();
+  stopWebcamCapture();
 }
 
 // Fully tears down the current socket: disconnects it, strips its event
