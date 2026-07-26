@@ -1040,6 +1040,73 @@
     box-shadow: 0 8px 28px -6px rgba(240,115,0,0.5);
   }
 
+  /* ── Meet the Team ────────────────────────────────────────────── */
+  .lp-team-grid {
+    --lp-stagger-step: 0ms;
+    margin-top: 64px;
+    display: flex;
+    justify-content: center;
+    flex-wrap: nowrap;
+    gap: clamp(16px, 2.5vw, 28px);
+    overflow: visible;
+    padding-top: 20px;
+    padding-bottom: 16px;
+  }
+
+  .lp-team-grid .lp-team-card {
+    flex: 0 0 auto;
+    width: clamp(70px, 9vw, 120px);
+    transition-duration: 0.4s, 0.4s;
+  }
+
+  .lp-team-card {
+    text-align: center;
+    background: none;
+    border: none;
+    box-shadow: none;
+    will-change: transform;
+    transition: transform 0.3s ease;
+  }
+
+  .lp-team-avatar {
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    margin: 0 auto 20px;
+    border-radius: 50%;
+    background: var(--lp-bg-alt, #FFF0E0);
+    border: 3px solid #FFFFFF;
+    box-shadow: 0 8px 22px -8px rgba(17,24,39,0.22), 0 0 0 3px var(--lp-accent, #F07300);
+    overflow: hidden;
+    will-change: transform, box-shadow;
+    transition: transform 0.3s ease, box-shadow 0.3s ease;
+  }
+
+  .lp-team-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .lp-team-grid .lp-team-card:hover {
+    transform: translateY(-8px);
+  }
+
+  .lp-team-card:hover .lp-team-avatar {
+    box-shadow: 0 14px 28px -8px rgba(17,24,39,0.32), 0 0 0 3px var(--lp-accent, #F07300), 0 0 20px 1px rgba(240,115,0,0.45);
+  }
+
+  .lp-team-name {
+    font-weight: 700;
+    font-size: 1.05rem;
+    color: var(--text);
+    transition: color 0.3s ease;
+  }
+
+  .lp-team-card:hover .lp-team-name {
+    color: var(--lp-accent, #F07300);
+  }
+
   /* ── Footer ───────────────────────────────────────────────────── */
   .lp-footer {
     background: #FFFFFF;
@@ -1516,3 +1583,68 @@
       transition: none !important;
     }
   }
+
+  /* ══════════════════════════════════════════════════════════════
+     DARK THEME — landing page
+     Most colors already flow from style.css's --app-bg/--orange/etc
+     (redefined for dark under :root[data-theme="dark"]) through the
+     --lp-* tokens above. This block only re-tokens the --lp-* vars
+     that are hardcoded here (not var()-derived) and patches the
+     handful of literal rgba(240,115,0,...)/#FFFFFF values that would
+     otherwise stay orange-on-white. Layout/timing untouched.
+     ══════════════════════════════════════════════════════════════ */
+  :root[data-theme="dark"] {
+    --lp-accent-light: #A855F7;
+    --lp-bg-alt:       #111827;
+    --lp-card-bg:      #171F33;
+    --lp-card-border-hover: rgba(124,92,255,0.45);
+  }
+
+  [data-theme="dark"] .lp-mesh {
+    background-image: radial-gradient(circle at 1px 1px, rgba(124,92,255,0.16) 1px, transparent 0);
+  }
+  [data-theme="dark"] .lp-nav.lp-nav-scrolled { background: rgba(11,16,32,0.85); }
+  [data-theme="dark"] .lp-mobile-menu { background: rgba(11,16,32,0.96); }
+  [data-theme="dark"] .lp-hero {
+    background:
+      radial-gradient(ellipse 60% 50% at 80% 8%, rgba(124,92,255,0.18), transparent 60%),
+      radial-gradient(ellipse 50% 45% at 5% 95%, rgba(168,85,247,0.16), transparent 60%),
+      var(--lp-bg);
+  }
+  [data-theme="dark"] .lp-btn-outline { background: var(--lp-card-bg); }
+  [data-theme="dark"] .lp-hand-badge { background: rgba(124,92,255,0.14); border-color: rgba(124,92,255,0.3); }
+  [data-theme="dark"] .lp-float-card { box-shadow: 0 12px 28px -10px rgba(0,0,0,0.5), 0 0 0 1px var(--lp-card-border), 0 0 16px -4px rgba(124,92,255,0.28); }
+  @keyframes lp-card-glow-pulse-dark {
+    0%, 100% { box-shadow: 0 12px 28px -10px rgba(0,0,0,0.5), 0 0 0 1px var(--lp-card-border), 0 0 16px -4px rgba(124,92,255,0.28); }
+    50%      { box-shadow: 0 12px 28px -10px rgba(0,0,0,0.5), 0 0 0 1px var(--lp-card-border), 0 0 26px -2px rgba(124,92,255,0.6); }
+  }
+  [data-theme="dark"] .lp-float-card-1 { animation-name: lp-card-loop-1, lp-card-glow-pulse-dark; }
+  [data-theme="dark"] .lp-float-card-2 { animation-name: lp-card-loop-2, lp-card-glow-pulse-dark; }
+  [data-theme="dark"] .lp-float-card-3 { animation-name: lp-card-loop-3, lp-card-glow-pulse-dark; }
+  [data-theme="dark"] .lp-feature-icon { background: linear-gradient(135deg, rgba(124,92,255,0.22), rgba(168,85,247,0.22)); border-color: rgba(124,92,255,0.35); }
+  [data-theme="dark"] .lp-step-num { background: rgba(124,92,255,0.14); border-color: rgba(124,92,255,0.4); box-shadow: 0 0 22px -4px rgba(124,92,255,0.4); }
+  [data-theme="dark"] .lp-step:hover .lp-step-num { box-shadow: 0 0 28px -2px rgba(124,92,255,0.55); }
+  [data-theme="dark"] .lp-step-line { background: linear-gradient(90deg, rgba(124,92,255,0.5), rgba(168,85,247,0.5)); }
+  [data-theme="dark"] .lp-cta {
+    background:
+      radial-gradient(ellipse 60% 60% at 50% 0%, rgba(124,92,255,0.18), transparent 65%),
+      var(--lp-bg);
+  }
+  [data-theme="dark"] .lp-team-avatar { border-color: var(--surface); box-shadow: 0 8px 22px -8px rgba(0,0,0,0.5), 0 0 0 3px var(--lp-accent, #7C5CFF); }
+  [data-theme="dark"] .lp-team-card:hover .lp-team-avatar { box-shadow: 0 14px 28px -8px rgba(0,0,0,0.6), 0 0 0 3px var(--lp-accent, #7C5CFF), 0 0 20px 1px rgba(124,92,255,0.5); }
+  [data-theme="dark"] .lp-footer { background: var(--surface); border-top-color: var(--lp-card-border); }
+  [data-theme="dark"] .lp-modal-overlay { background: rgba(0,0,0,0.65); }
+  [data-theme="dark"] .lp-modal { box-shadow: 0 20px 60px -20px rgba(0,0,0,0.6), 0 0 40px -10px rgba(124,92,255,0.25); }
+  [data-theme="dark"] .lp-modal-icon {
+    background: linear-gradient(135deg, rgba(124,92,255,0.22), rgba(168,85,247,0.22));
+    border-color: rgba(124,92,255,0.35);
+    box-shadow: 0 0 32px -4px rgba(124,92,255,0.45);
+  }
+  [data-theme="dark"] .lp-video-title-dot { box-shadow: 0 0 10px rgba(124,92,255,0.55); }
+  [data-theme="dark"] .lp-video-card { box-shadow: 0 16px 40px -16px rgba(0,0,0,0.5), 0 0 30px -10px rgba(124,92,255,0.3); }
+  [data-theme="dark"] .lp-video-card:hover { box-shadow: 0 20px 50px -16px rgba(0,0,0,0.6), 0 0 40px -10px rgba(124,92,255,0.45); }
+  [data-theme="dark"] .lp-video-play-btn { box-shadow: 0 0 0 0 rgba(124,92,255,0.6); }
+  [data-theme="dark"] .lp-video-card:hover .lp-video-play-btn { box-shadow: 0 0 0 14px rgba(124,92,255,0.14), 0 0 30px -2px rgba(124,92,255,0.65); }
+  [data-theme="dark"] .lp-video-label { background: rgba(124,92,255,0.26); border-color: rgba(124,92,255,0.45); }
+  [data-theme="dark"] .lp-back-to-top { box-shadow: 0 8px 24px -6px rgba(124,92,255,0.5); }
+  [data-theme="dark"] .lp-back-to-top:hover { background: #6D46E0; box-shadow: 0 12px 30px -6px rgba(124,92,255,0.7); }

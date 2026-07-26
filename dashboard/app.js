@@ -217,6 +217,11 @@ function switchPage(btn, page) {
   closeMobileNav();
   closeProfileMenu();
 
+  // Leaving Settings for any other tab drops the unsaved theme
+  // preview - loadSettings() re-stages it (to the real saved theme)
+  // if/when the user comes back.
+  if (page !== 'settings') clearThemePreview();
+
   if (page === 'profile')    { renderProfile(); loadProfileStats(); }
   if (page === 'history')    loadSentenceHistory();
   if (page === 'favorites')  loadFavorites();
@@ -423,6 +428,7 @@ const LocalSettingsStore = (() => {
     show_landmarks:     true,
     show_analytics:     true,
     show_history_panel: true,
+    theme:              'light',
   };
 
   function readAll() {
@@ -497,6 +503,78 @@ function validateSettingsPatch(patch) {
 // would need Speed/Volume wired into whatever TTS engine
 // src/speech.py wraps. Left as a deliberate TODO rather than faking
 // a hook that wouldn't do anything.
+// ── Theme (Light/Dark) ───────────────────────────────────────────────
+// Purely a client-side display preference — kept in the same
+// LocalSettingsStore all guests already use for settings, but applied
+// regardless of login state since it's device-local and never touches
+// the server (no Flask/API route reads or writes it). The inline
+// <script> in <head> of every page already applies the saved value
+// before first paint to avoid a flash of the wrong theme; this just
+// keeps it in sync afterward and lets the Settings toggle change it.
+function syncThemeRadios(theme) {
+  const lightRadio = el('setting-theme-light');
+  const darkRadio  = el('setting-theme-dark');
+  if (lightRadio) lightRadio.checked = theme !== 'dark';
+  if (darkRadio)  darkRadio.checked  = theme === 'dark';
+}
+
+// The committed (saved) theme - single source of truth for "what to
+// go back to" once a preview ends. Kept separate from the <body>
+// attribute below because that attribute gets temporarily overridden
+// during preview, in both directions (dark savedtheme previewing
+// light, or vice versa).
+let committedTheme = LocalSettingsStore.getAll().theme;
+
+// Applies the theme to the whole app - this is the "committed" apply,
+// used after Save Changes / Reset to Default, and on initial page
+// load for whatever was last saved. Ownership of the data-theme
+// attribute moves from <html> (set by the inline pre-paint <script> in
+// <head>, before <body> exists, purely to avoid a flash of the wrong
+// theme) to <body> here, so there is exactly one element carrying the
+// attribute once app.js has run - otherwise a still-dark <html> would
+// keep matching dark-mode selectors (e.g. `[data-theme="dark"] .card`)
+// even while <body> was overridden to "light" for a preview, since
+// CSS descendant selectors match through ANY matching ancestor.
+function applyTheme(theme) {
+  committedTheme = theme === 'dark' ? 'dark' : 'light';
+  document.documentElement.removeAttribute('data-theme');
+  document.body.setAttribute('data-theme', committedTheme);
+  syncThemeRadios(committedTheme);
+}
+
+function setTheme(theme) {
+  LocalSettingsStore.save({ theme: theme === 'dark' ? 'dark' : 'light' });
+  applyTheme(theme);
+}
+
+// Radio buttons preview immediately, but scoped to while the Settings
+// page is open - data-theme is set on <body>, which style.css also
+// uses to redefine the dark-mode CSS variables, so the topbar/header
+// (a sibling of the page panels, not inside any one of them) previews
+// too. Because <html> no longer carries the attribute (see applyTheme
+// above), this correctly overrides the committed theme in EITHER
+// direction - e.g. selecting Light Mode while Dark Mode is the saved
+// theme actually goes light on this page, not just when going the
+// other way. switchPage() reverts this the moment the user navigates
+// to any other tab, so Dashboard, Translator, Dictionary, History,
+// Support, and the Landing Page (which reads the saved theme from
+// localStorage on its own load) all stay on whatever theme was last
+// saved until this one is actually committed via Save Changes
+// (setTheme()).
+let pendingTheme = committedTheme;
+
+function stageThemeSelection(theme) {
+  pendingTheme = theme === 'dark' ? 'dark' : 'light';
+  document.body.setAttribute('data-theme', pendingTheme);
+  syncThemeRadios(pendingTheme);
+}
+
+function clearThemePreview() {
+  document.body.setAttribute('data-theme', committedTheme);
+}
+
+applyTheme(LocalSettingsStore.getAll().theme);
+
 let currentSettings = null;
 
 async function loadSettings() {
@@ -522,6 +600,12 @@ async function loadSettings() {
 }
 
 function renderSettingsForm(settings) {
+  // Reset the Settings-only preview back to whatever's actually saved.
+  // Called every time the Settings page is (re-)entered (loadSettings),
+  // so any unsaved preview from a previous visit doesn't linger.
+  pendingTheme = settings.theme || LocalSettingsStore.getAll().theme;
+  document.body.setAttribute('data-theme', pendingTheme);
+  syncThemeRadios(pendingTheme);
   el('setting-show-analytics').checked     = settings.show_analytics     !== false;
   el('setting-show-history-panel').checked = settings.show_history_panel !== false;
   el('setting-show-landmarks').checked     = settings.show_landmarks     !== false;
@@ -631,6 +715,11 @@ async function saveSettings() {
   const error   = validateSettingsPatch(payload);
   if (error) { showToast(error); return; }
 
+  // Theme is device-local only (see setTheme() above) and never sent
+  // to the backend - commit it here, at Save time, regardless of
+  // whether the rest of the payload is server- or locally-backed.
+  setTheme(pendingTheme);
+
   if (!currentUser || !currentUser.id) {
     currentSettings = LocalSettingsStore.save(payload);
     applySettingsToDashboard(currentSettings);
@@ -659,6 +748,11 @@ async function saveSettings() {
 
 async function resetSettingsToDefault() {
   if (!confirm('Reset all settings to their default values?')) return;
+
+  // Reset applies immediately (it's already a confirmed, saved action),
+  // so the default theme takes effect right away - same rule as
+  // Save Changes, just via a different entry point.
+  setTheme(LocalSettingsStore.DEFAULTS.theme);
 
   if (!currentUser || !currentUser.id) {
     currentSettings = LocalSettingsStore.reset();
@@ -932,7 +1026,41 @@ function findMatchingBrowserVoice(voiceName) {
   return voices.find(v => v.name.toLowerCase().includes(core.toLowerCase())) || null;
 }
 
-function speakSentenceRow(text) {
+// Chrome (and others) populate speechSynthesis.getVoices() asynchronously:
+// right after page load it returns [] until the 'voiceschanged' event fires,
+// which is why the very first speak-back used the browser's default (Male)
+// voice instead of the saved one, and only the second call (once voices were
+// cached) matched correctly. This promise resolves once voices are actually
+// available, and is created eagerly at script load so it's ready well before
+// the user clicks a Speak button.
+function loadVoicesReady() {
+  if (!('speechSynthesis' in window)) return Promise.resolve([]);
+  const existing = window.speechSynthesis.getVoices();
+  if (existing.length) return Promise.resolve(existing);
+  return new Promise(resolve => {
+    const onVoicesChanged = () => {
+      const voices = window.speechSynthesis.getVoices();
+      if (voices.length) {
+        window.speechSynthesis.removeEventListener('voiceschanged', onVoicesChanged);
+        resolve(voices);
+      }
+    };
+    window.speechSynthesis.addEventListener('voiceschanged', onVoicesChanged);
+    // Some browsers never fire voiceschanged if voices were already
+    // available by the time the listener attached; re-check shortly after.
+    setTimeout(() => {
+      const voices = window.speechSynthesis.getVoices();
+      if (voices.length) {
+        window.speechSynthesis.removeEventListener('voiceschanged', onVoicesChanged);
+        resolve(voices);
+      }
+    }, 250);
+  });
+}
+
+const voicesReadyPromise = loadVoicesReady();
+
+async function speakSentenceRow(text) {
   // Plays back through the browser's own text-to-speech, independent of
   // the live AI/socket pipeline - works even if the camera isn't running,
   // and intentionally does NOT create a new history row (it's a replay,
@@ -943,6 +1071,7 @@ function speakSentenceRow(text) {
     showToast('Speech playback not supported in this browser.');
     return;
   }
+  await voicesReadyPromise;
   window.speechSynthesis.cancel();
   const utter = new SpeechSynthesisUtterance(text);
   if (currentSettings) {
@@ -1084,10 +1213,67 @@ function stopSessionTimer() {
 }
 
 // ── Camera controls ───────────────────────────────────────────────
+const CAM_LOADING_MESSAGES = [
+  'Starting camera…',
+  'Initializing MediaPipe…',
+  'Preparing gesture recognition…',
+  'Almost ready…',
+];
+let _camLoadingInterval = null;
+
+function showCamLoading() {
+  hideCamError();
+  const overlay = el('cam-loading-overlay');
+  const text    = el('cam-loading-text');
+  overlay.classList.remove('fade-out');
+  overlay.classList.add('show');
+
+  let i = 0;
+  text.textContent = CAM_LOADING_MESSAGES[0];
+  clearInterval(_camLoadingInterval);
+  _camLoadingInterval = setInterval(() => {
+    i = Math.min(i + 1, CAM_LOADING_MESSAGES.length - 1);
+    text.textContent = CAM_LOADING_MESSAGES[i];
+  }, 1500);
+}
+
+function hideCamLoading() {
+  clearInterval(_camLoadingInterval);
+  _camLoadingInterval = null;
+  const overlay = el('cam-loading-overlay');
+  overlay.classList.add('fade-out');
+  setTimeout(() => overlay.classList.remove('show', 'fade-out'), 300);
+}
+
+function showCamError() {
+  clearInterval(_camLoadingInterval);
+  _camLoadingInterval = null;
+  el('cam-loading-overlay').classList.remove('show', 'fade-out');
+  el('cam-error-overlay').classList.add('show');
+}
+
+function hideCamError() {
+  el('cam-error-overlay').classList.remove('show');
+}
+
+function retryCamera() {
+  hideCamError();
+  startCamera();
+}
+
 function startCamera() {
+  // Guard against double-start (e.g. a double-click on "Start Feed"):
+  // without this, connectSocket() below would open a second, orphaned
+  // socket.io connection on top of the still-running one. The old
+  // connection never gets disconnected by a later Stop click (which only
+  // knows about the *current* `socket` reference), so the camera and
+  // analytics keep running server-side even after the session is "stopped".
+  if (state.running) return;
+
   state.running = true;
   startSessionTimer();
   showToast('Connecting to AI backend…');
+  showCamLoading();
 
   // ── Phase 2: connect WebSocket ──
   connectSocket();
@@ -1102,9 +1288,23 @@ function stopCamera() {
   updateGesture('—', 0, []);
   const fpsBadge = el('fps-badge-inline');
   if (fpsBadge) fpsBadge.textContent = '0 fps';
+  hideCamLoading();
+  hideCamError();
 
   // ── Phase 2: disconnect ──
-  if (socket) socket.disconnect();
+  disconnectSocket();
+}
+
+// Fully tears down the current socket: disconnects it, strips its event
+// listeners, and clears the module-level reference. Used both when
+// stopping a session and defensively before opening a new one, so a
+// stale connection can never keep pushing frame/analytics updates after
+// the session has stopped.
+function disconnectSocket() {
+  if (!socket) return;
+  socket.off();
+  socket.disconnect();
+  socket = null;
 }
 
 function setStatus(online) {
@@ -1325,6 +1525,11 @@ document.addEventListener('keydown', e => {
 // comment there for why.)
 
 function connectSocket() {
+  // Tear down any previous connection first - guards against ever having
+  // two live sockets (and therefore two servers pushing frame/analytics
+  // updates) at once.
+  disconnectSocket();
+
   // Requires socket.io client script in index.html, e.g.:
   // <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
   // Connect back to whichever host this page was loaded from (localhost,
@@ -1360,14 +1565,24 @@ function connectSocket() {
     showToast('Disconnected');
   });
 
+  socket.on('connect_error', () => {
+    if (state.running) showCamError();
+  });
+
   socket.on('server_error', (data) => {
     showToast(`Backend error: ${data.message || 'unknown error'}`, 4000);
+    if (state.running) showCamError();
   });
 
   // Live frame + gesture data from Python
   socket.on('frame', (data) => {
+    // Defense-in-depth: ignore any frame that arrives after the session
+    // has been stopped (e.g. one already in flight when Stop was clicked).
+    if (!state.running) return;
+
     // Camera feed
     if (data.image) {
+      if (!el('camera-feed').classList.contains('active')) hideCamLoading();
       el('camera-feed').classList.add('active');
       el('camera-img').src = 'data:image/jpeg;base64,' + data.image;
     }
@@ -1808,6 +2023,11 @@ async function saveSettingsCategory(cat) {
   const error = validateSettingsPatch(patch);
   if (error) { showToast(error); return; }
 
+  // Theme lives in the 'prefs' tab's radio group but is device-local
+  // only (see setTheme() above) and never sent to the backend - commit
+  // the staged choice here, at Save time, same as the rest of the tab.
+  if (cat === 'prefs') setTheme(pendingTheme);
+
   if (!currentUser || !currentUser.id) {
     currentSettings = LocalSettingsStore.save(patch);
     applySettingsToDashboard(currentSettings);
@@ -1836,6 +2056,10 @@ async function resetSettingsCategory(cat) {
   const label = _STT_CAT_LABELS[cat] || cat;
   if (!confirm('Reset ' + label + ' settings to their default values?')) return;
   const keys = _STT_CAT_KEYS[cat] || [];
+
+  // Reset is already a confirmed, saved action, so the default theme
+  // applies immediately - same rule as the Save Changes button above.
+  if (cat === 'prefs') setTheme(LocalSettingsStore.DEFAULTS.theme);
 
   if (!currentUser || !currentUser.id) {
     currentSettings = LocalSettingsStore.reset(keys);

@@ -57,6 +57,27 @@ class StaticPredictor:
         x = features.reshape(1, -1).astype(np.float32)
         return self.model(x, training=False).numpy()[0]
 
+    def _resolve_label(self, probs: np.ndarray) -> Tuple[str, float]:
+        """
+        Resolve the top-1 label against the confidence threshold.
+
+        A visually-confusable pair (e.g. U/V) can split softmax mass between
+        the two classes so neither individually clears `self.threshold`, even
+        though the model is confidently choosing between just those two. In
+        that case fall back to accepting the argmax label if the combined
+        mass of the top-2 candidates clears the threshold instead of forcing
+        UNKNOWN_LABEL.
+        """
+        idx  = int(np.argmax(probs))
+        conf = float(probs[idx])
+        if conf >= self.threshold:
+            return self.le.classes_[idx], conf
+        top2_idx = np.argsort(probs)[::-1][:2]
+        top2_sum = float(probs[top2_idx[0]] + probs[top2_idx[1]])
+        if top2_sum >= self.threshold:
+            return self.le.classes_[idx], conf
+        return UNKNOWN_LABEL, conf
+
     def predict(self, features: np.ndarray) -> Tuple[str, float]:
         """
         features: shape (63,)
@@ -64,9 +85,7 @@ class StaticPredictor:
         label = UNKNOWN_LABEL if confidence < threshold.
         """
         probs = self._infer(features)
-        idx   = int(np.argmax(probs))
-        conf  = float(probs[idx])
-        label = self.le.classes_[idx] if conf >= self.threshold else UNKNOWN_LABEL
+        label, conf = self._resolve_label(probs)
         return self.smoother.update(label, conf)
 
     def predict_top_k(
@@ -82,9 +101,7 @@ class StaticPredictor:
     ) -> Tuple[Tuple[str, float], List[Tuple[str, float]]]:
         """Single inference pass returning both smoothed top-1 and top-k list."""
         probs = self._infer(features)
-        idx   = int(np.argmax(probs))
-        conf  = float(probs[idx])
-        label = self.le.classes_[idx] if conf >= self.threshold else UNKNOWN_LABEL
+        label, conf = self._resolve_label(probs)
         smoothed = self.smoother.update(label, conf)
         top_k_idx = np.argsort(probs)[::-1][:k]
         top_k = [(self.le.classes_[i], float(probs[i])) for i in top_k_idx]

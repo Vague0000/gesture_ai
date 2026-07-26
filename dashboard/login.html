@@ -5,6 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Sign In — ASL Recognition</title>
   <link rel="stylesheet" href="style.css">
+  <script>
+    (function () {
+      try {
+        var t = JSON.parse(localStorage.getItem('handtalk_settings') || '{}').theme;
+        if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+      } catch (e) {}
+    })();
+  </script>
   <style>
     /* ────────────────────────────────────────────────────────────
        Inline, page-scoped animation styles for login.html only.
