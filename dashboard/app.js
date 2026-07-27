@@ -201,10 +201,16 @@ function closeMobileNav() {
   if (btn) btn.setAttribute('aria-expanded', 'false');
 }
 
-function switchPage(btn, page) {
+// pushHistory is false when we're reacting to a popstate (browser
+// Back/Forward) - the History API has already moved the pointer in
+// that case, so pushing again would create a duplicate entry and trap
+// the user between two identical states.
+function switchPage(btn, page, pushHistory = true) {
+  if (!btn) btn = document.querySelector(`.topbar-link[data-page="${page}"]`);
+
   document.querySelectorAll('.topbar-link[data-page]')
     .forEach(b => b.classList.remove('active'));
-  btn.classList.add('active');
+  if (btn) btn.classList.add('active');
 
   document.querySelectorAll('.page-panel')
     .forEach(p => p.classList.remove('active'));
@@ -227,7 +233,48 @@ function switchPage(btn, page) {
   if (page === 'favorites')  loadFavorites();
   if (page === 'settings')   loadSettings();
   if (page === 'dictionary') resetDictView();
+
+  if (pushHistory) {
+    const hash = '#' + page;
+    if (location.hash === hash) {
+      history.replaceState({ page }, '', hash);
+    } else {
+      history.pushState({ page }, '', hash);
+    }
+  }
 }
+
+// ── Back/Forward support ─────────────────────────────────────────
+// switchPage() above only ever mutates the DOM - it never used to
+// touch session history, so every in-app page switch (Overview ->
+// Dictionary -> Translator, etc.) was invisible to the browser. The
+// Back button had nothing to step through and fell straight through
+// to whatever real page loaded before the dashboard (landing/login).
+// Pushing a history entry per switchPage() call plus this popstate
+// listener makes Back/Forward retrace the user's actual in-app path.
+window.addEventListener('popstate', (evt) => {
+  const page = (evt.state && evt.state.page) || pageFromHash();
+  switchPage(null, page, false);
+});
+
+function pageFromHash() {
+  const page = location.hash.slice(1);
+  return Object.prototype.hasOwnProperty.call(PAGE_TITLES, page) ? page : 'overview';
+}
+
+// Establish the initial history entry on load: if the URL was opened
+// with a page hash (deep link/refresh), jump straight to that page;
+// otherwise anchor history on the default Overview panel that's
+// already active in the markup. Either way this uses replaceState
+// (not pushState) so the very first Back press leaves the dashboard
+// entirely instead of "returning" to a synthetic duplicate entry.
+(function initHistoryState() {
+  const page = pageFromHash();
+  if (page !== 'overview') {
+    switchPage(null, page, false);
+  }
+  history.replaceState({ page }, '', page === 'overview' ? location.pathname : '#' + page);
+})();
 
 function renderProfile() {
   if (!currentUser) return;
