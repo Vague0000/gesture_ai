@@ -518,6 +518,17 @@ html, body {
 .top-row.camera-medium { grid-template-columns: 22fr 56fr 22fr; }
 .top-row.camera-large  { grid-template-columns: 18fr 64fr 18fr; }
 
+/* Ultra-wide displays (2K/ultrawide monitors): cap and center the
+   Translator content so the camera/side panels don't stretch to
+   extreme widths. No effect on laptop/desktop sizes below this. */
+@media (min-width: 1800px) {
+  .page-panel.active.main {
+    max-width: 1900px;
+    margin: 0 auto;
+    width: 100%;
+  }
+}
+
 /* Below the nav's desktop breakpoint, stack into one scrollable
    column instead of squeezing three side by side — prevents the
    clipping/overlap a three-column-always layout would have on
@@ -532,10 +543,16 @@ html, body {
   .top-row {
     display: flex;
     flex-direction: column;
+    flex: none;
     overflow: visible;
   }
   .col-left, .col-right, .col-analytics {
+    flex-shrink: 0;
     overflow: visible;
+  }
+  .camera-card, .analytics-card, .history-card {
+    flex: none;
+    min-height: auto;
   }
   .col-left      { order: 1; }
   .col-analytics { order: 2; }
@@ -1922,12 +1939,17 @@ html, body {
   justify-content: center;
   z-index: 1000;
   backdrop-filter: blur(4px);
+  padding: 16px;
+  box-sizing: border-box;
 }
 
 .profile-modal-overlay.show { display: flex; }
 
 .profile-modal {
   width: 340px;
+  max-width: 100%;
+  max-height: 100%;
+  overflow-y: auto;
   background: var(--surface);
   border: 1px solid var(--border2);
   border-radius: var(--radius);
@@ -1969,6 +1991,7 @@ html, body {
 
 .auth-card {
   width: 380px;
+  max-width: calc(100vw - 32px);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
